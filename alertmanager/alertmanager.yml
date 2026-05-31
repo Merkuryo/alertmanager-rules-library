@@ -1,0 +1,185 @@
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: 'smtp.example.com:587'
+  smtp_from: 'alertmanager@example.com'
+  smtp_auth_username: 'alertmanager@example.com'
+  smtp_auth_password: '${SMTP_PASSWORD}'
+  slack_api_url: '${SLACK_WEBHOOK_URL}'
+
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+route:
+  group_by: ['alertname', 'cluster', 'service', 'namespace']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  receiver: 'default-receiver'
+  routes:
+    # Critical alerts → PagerDuty + Slack
+    - match:
+        severity: critical
+      receiver: 'pagerduty-critical'
+      continue: true
+
+    - match:
+        severity: critical
+      receiver: 'slack-critical'
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 1h
+
+    # Warning alerts → Slack
+    - match:
+        severity: warning
+      receiver: 'slack-warning'
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 4h
+
+    # Infrastructure team alerts
+    - match:
+        team: infrastructure
+      receiver: 'email-infrastructure'
+      continue: true
+
+    # Platform team alerts
+    - match:
+        team: platform
+      receiver: 'email-platform'
+      continue: true
+
+    # Watchdog — always-on test alert; silenced here
+    - match:
+        alertname: Watchdog
+      receiver: 'null'
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+
+inhibit_rules:
+  # If a node is down, suppress pod/deployment alerts originating from that node
+  - source_match:
+      alertname: NodeDown
+      severity: critical
+    target_match_re:
+      alertname: 'Pod.*|Deployment.*'
+    equal: ['instance']
+
+  # Critical CPU inhibits the corresponding warning-level CPU alert
+  - source_match:
+      alertname: CriticalCPUUsage
+    target_match:
+      alertname: HighCPUUsage
+    equal: ['instance']
+
+  # Critical memory inhibits the corresponding warning-level memory alert
+  - source_match:
+      alertname: CriticalMemoryUsage
+    target_match:
+      alertname: HighMemoryUsage
+    equal: ['instance']
+
+  # Critical disk inhibits the corresponding warning-level disk alert
+  - source_match:
+      alertname: DiskSpaceCritical
+    target_match:
+      alertname: DiskSpaceLow
+    equal: ['instance', 'mountpoint']
+
+receivers:
+  - name: 'default-receiver'
+    slack_configs:
+      - channel: '#alerts'
+        title: '{{ template "slack.default.title" . }}'
+        text: '{{ template "slack.default.text" . }}'
+        send_resolved: true
+        actions:
+          - type: button
+            text: 'Runbook :green_book:'
+            url: '{{ (index .Alerts 0).Annotations.runbook_url }}'
+
+  - name: 'slack-critical'
+    slack_configs:
+      - channel: '#alerts-critical'
+        username: 'AlertManager'
+        icon_emoji: ':rotating_light:'
+        title: ':red_circle: CRITICAL: {{ .GroupLabels.alertname }}'
+        title_link: 'http://alertmanager.example.com'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Severity:* {{ .Labels.severity }}
+          *Instance:* {{ .Labels.instance }}
+          *Started:* {{ .StartsAt | since }}
+          {{ end }}
+        color: 'danger'
+        send_resolved: true
+
+  - name: 'slack-warning'
+    slack_configs:
+      - channel: '#alerts-warning'
+        username: 'AlertManager'
+        icon_emoji: ':warning:'
+        title: ':warning: WARNING: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *Alert:* {{ .Annotations.summary }}
+          *Description:* {{ .Annotations.description }}
+          *Instance:* {{ .Labels.instance }}
+          {{ end }}
+        color: 'warning'
+        send_resolved: true
+
+  # PagerDuty receiver — uncomment pagerduty_configs block and set PAGERDUTY_SERVICE_KEY to enable
+  - name: 'pagerduty-critical'
+    pagerduty_configs:
+      # - service_key: '${PAGERDUTY_SERVICE_KEY}'
+      #   description: '{{ template "pagerduty.default.description" . }}'
+      #   client: 'AlertManager'
+      #   client_url: 'http://alertmanager.example.com'
+      #   details:
+      #     firing: '{{ template "pagerduty.default.instances" .Alerts.Firing }}'
+      #     resolved: '{{ template "pagerduty.default.instances" .Alerts.Resolved }}'
+      #     num_firing: '{{ .Alerts.Firing | len }}'
+      #     num_resolved: '{{ .Alerts.Resolved | len }}'
+    webhook_configs:
+      - url: 'http://pagerduty-proxy:9095/pd'
+        send_resolved: true
+
+  - name: 'email-infrastructure'
+    email_configs:
+      - to: 'infra-team@example.com'
+        from: 'alertmanager@example.com'
+        smarthost: 'smtp.example.com:587'
+        subject: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }} - Infrastructure'
+        body: |
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Severity: {{ .Labels.severity }}
+          Instance: {{ .Labels.instance }}
+          Started: {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}Runbook: {{ .Annotations.runbook_url }}{{ end }}
+          ---
+          {{ end }}
+        send_resolved: true
+
+  - name: 'email-platform'
+    email_configs:
+      - to: 'platform-team@example.com'
+        from: 'alertmanager@example.com'
+        smarthost: 'smtp.example.com:587'
+        subject: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }} - Platform'
+        body: |
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Namespace: {{ .Labels.namespace }}
+          Pod: {{ .Labels.pod }}
+          Description: {{ .Annotations.description }}
+          ---
+          {{ end }}
+        send_resolved: true
+
+  - name: 'null'

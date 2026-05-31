@@ -1,0 +1,168 @@
+groups:
+  - name: node.alerts
+    interval: 1m
+    rules:
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Node {{ $labels.instance }} is down"
+          description: "Node {{ $labels.instance }} has been unreachable for more than 2 minutes."
+          runbook_url: "https://runbooks.example.com/NodeDown"
+
+      - alert: HighCPUUsage
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | humanize }}% on {{ $labels.instance }} for the past 5 minutes (threshold: 85%)."
+          runbook_url: "https://runbooks.example.com/HighCPUUsage"
+
+      - alert: CriticalCPUUsage
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Critical CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | humanize }}% on {{ $labels.instance }}. Immediate attention required."
+          runbook_url: "https://runbooks.example.com/CriticalCPUUsage"
+
+      - alert: HighMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | humanize }}% on {{ $labels.instance }} (threshold: 90%)."
+          runbook_url: "https://runbooks.example.com/HighMemoryUsage"
+
+      - alert: CriticalMemoryUsage
+        expr: |
+          (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 97
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Critical memory usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | humanize }}% on {{ $labels.instance }}. System may OOM soon."
+          runbook_url: "https://runbooks.example.com/CriticalMemoryUsage"
+
+      - alert: DiskSpaceLow
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"} /
+               node_filesystem_size_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"})) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "Disk space low on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+          description: "Disk usage is {{ $value | humanize }}% on {{ $labels.instance }}:{{ $labels.mountpoint }}."
+          runbook_url: "https://runbooks.example.com/DiskSpaceLow"
+
+      - alert: DiskSpaceCritical
+        expr: |
+          (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"} /
+               node_filesystem_size_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"})) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Disk space critically low on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+          description: "Disk usage is {{ $value | humanize }}% on {{ $labels.instance }}:{{ $labels.mountpoint }}. Disk may fill soon."
+          runbook_url: "https://runbooks.example.com/DiskSpaceCritical"
+
+      - alert: DiskWillFillIn4Hours
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"}[1h], 4 * 3600) < 0
+        for: 10m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "Disk will fill in 4 hours on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+          description: "Based on current growth rate, disk at {{ $labels.instance }}:{{ $labels.mountpoint }} will be full in less than 4 hours."
+          runbook_url: "https://runbooks.example.com/DiskWillFill"
+
+      - alert: DiskWillFillIn1Hour
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"}[30m], 3600) < 0
+        for: 5m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "Disk will fill in 1 hour on {{ $labels.instance }}:{{ $labels.mountpoint }}"
+          description: "Disk at {{ $labels.instance }}:{{ $labels.mountpoint }} will fill in less than 1 hour."
+          runbook_url: "https://runbooks.example.com/DiskWillFill"
+
+      - alert: HighLoadAverage
+        expr: node_load1 / on(instance) count without (cpu, mode) (node_cpu_seconds_total{mode="idle"}) > 2
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "High load average on {{ $labels.instance }}"
+          description: "Load average per CPU is {{ $value | humanize }} on {{ $labels.instance }} (threshold: 2.0)."
+          runbook_url: "https://runbooks.example.com/HighLoadAverage"
+
+      - alert: SystemdServiceFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 2m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "Systemd service {{ $labels.name }} failed on {{ $labels.instance }}"
+          description: "Systemd unit {{ $labels.name }} has entered failed state on {{ $labels.instance }}."
+          runbook_url: "https://runbooks.example.com/SystemdServiceFailed"
+
+      - alert: OOMKillDetected
+        expr: increase(node_vmstat_oom_kill[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "OOM kill detected on {{ $labels.instance }}"
+          description: "The kernel OOM killer has killed {{ $value }} process(es) on {{ $labels.instance }} in the last 5 minutes."
+          runbook_url: "https://runbooks.example.com/OOMKillDetected"
+
+      - alert: NetworkReceiveErrors
+        expr: rate(node_network_receive_errs_total[5m]) / rate(node_network_receive_packets_total[5m]) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "Network receive errors on {{ $labels.instance }}:{{ $labels.device }}"
+          description: "{{ $value | humanizePercentage }} of received packets have errors on {{ $labels.instance }}:{{ $labels.device }}."
+          runbook_url: "https://runbooks.example.com/NetworkReceiveErrors"
+
+      - alert: HighDiskLatency
+        expr: |
+          rate(node_disk_read_time_seconds_total[5m]) / rate(node_disk_reads_completed_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "High disk read latency on {{ $labels.instance }}:{{ $labels.device }}"
+          description: "Disk read latency is {{ $value | humanize }}s on {{ $labels.instance }}:{{ $labels.device }}."
+          runbook_url: "https://runbooks.example.com/HighDiskLatency"

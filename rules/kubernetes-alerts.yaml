@@ -1,0 +1,197 @@
+groups:
+  - name: kubernetes.pod.alerts
+    rules:
+      - alert: PodCrashLooping
+        expr: |
+          increase(kube_pod_container_status_restarts_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping"
+          description: "Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has restarted {{ $value }} times in the last 15 minutes."
+          runbook_url: "https://runbooks.example.com/PodCrashLooping"
+
+      - alert: PodNotReady
+        expr: |
+          kube_pod_status_ready{condition="false"} == 1
+          unless on(namespace, pod) kube_pod_status_phase{phase=~"Succeeded|Completed"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} not ready"
+          description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been in not-ready state for more than 15 minutes."
+          runbook_url: "https://runbooks.example.com/PodNotReady"
+
+      - alert: PodPending
+        expr: kube_pod_status_phase{phase="Pending"} == 1
+        for: 30m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} stuck in Pending"
+          description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been in Pending state for 30+ minutes. Check resources and scheduling."
+          runbook_url: "https://runbooks.example.com/PodPending"
+
+      - alert: PodOOMKilled
+        expr: kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+        for: 0m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} OOM killed"
+          description: "Container was killed due to OOM. Consider increasing memory limits."
+          runbook_url: "https://runbooks.example.com/PodOOMKilled"
+
+      - alert: ContainerOOMKilled
+        expr: |
+          (kube_pod_container_status_restarts_total - kube_pod_container_status_restarts_total offset 10m >= 1)
+          and ignoring(reason) min_over_time(kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}[10m]) == 1
+        for: 0m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Container {{ $labels.container }} OOM killed in {{ $labels.namespace }}/{{ $labels.pod }}"
+          description: "Container {{ $labels.container }} was OOM killed in the last 10 minutes."
+          runbook_url: "https://runbooks.example.com/ContainerOOMKilled"
+
+  - name: kubernetes.deployment.alerts
+    rules:
+      - alert: DeploymentReplicasMismatch
+        expr: |
+          kube_deployment_spec_replicas != kube_deployment_status_replicas_available
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} replicas mismatch"
+          description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has {{ $value }} desired replicas but not all are available."
+          runbook_url: "https://runbooks.example.com/DeploymentReplicasMismatch"
+
+      - alert: DeploymentNotAvailable
+        expr: kube_deployment_status_replicas_available == 0
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has zero available replicas"
+          description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} has no available replicas."
+          runbook_url: "https://runbooks.example.com/DeploymentNotAvailable"
+
+      - alert: HpaMaxReplicasReached
+        expr: |
+          kube_horizontalpodautoscaler_status_current_replicas
+          >= kube_horizontalpodautoscaler_spec_max_replicas
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "HPA {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} at max replicas"
+          description: "HPA has been at maximum replicas ({{ $value }}) for 15+ minutes. Consider increasing max replicas."
+          runbook_url: "https://runbooks.example.com/HpaMaxReplicasReached"
+
+      - alert: HpaScalingStuck
+        expr: |
+          kube_horizontalpodautoscaler_status_current_replicas
+          != kube_horizontalpodautoscaler_status_desired_replicas
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "HPA {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} scaling stuck"
+          description: "HPA desired {{ $labels.desired }} but has {{ $labels.current }} replicas for 15+ minutes."
+          runbook_url: "https://runbooks.example.com/HpaScalingStuck"
+
+  - name: kubernetes.node.alerts
+    rules:
+      - alert: NodeNotReady
+        expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Kubernetes node {{ $labels.node }} not ready"
+          description: "Node {{ $labels.node }} has been in NotReady state for 5+ minutes."
+          runbook_url: "https://runbooks.example.com/NodeNotReady"
+
+      - alert: NodeMemoryPressure
+        expr: kube_node_status_condition{condition="MemoryPressure",status="true"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Node {{ $labels.node }} memory pressure"
+          description: "Node {{ $labels.node }} is experiencing memory pressure."
+          runbook_url: "https://runbooks.example.com/NodeMemoryPressure"
+
+      - alert: NodeDiskPressure
+        expr: kube_node_status_condition{condition="DiskPressure",status="true"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Node {{ $labels.node }} disk pressure"
+          description: "Node {{ $labels.node }} is experiencing disk pressure."
+          runbook_url: "https://runbooks.example.com/NodeDiskPressure"
+
+      - alert: NodePIDPressure
+        expr: kube_node_status_condition{condition="PIDPressure",status="true"} == 1
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Node {{ $labels.node }} PID pressure"
+          description: "Node {{ $labels.node }} is experiencing PID pressure. Too many processes running."
+          runbook_url: "https://runbooks.example.com/NodePIDPressure"
+
+      - alert: NodeHighCPURequests
+        expr: |
+          sum by (node) (kube_pod_container_resource_requests{resource="cpu", unit="core"})
+          / sum by (node) (kube_node_status_allocatable{resource="cpu", unit="core"}) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Node {{ $labels.node }} CPU over-committed"
+          description: "CPU requests are {{ $value | humanizePercentage }} of allocatable on node {{ $labels.node }}."
+          runbook_url: "https://runbooks.example.com/NodeHighCPURequests"
+
+  - name: kubernetes.storage.alerts
+    rules:
+      - alert: PVCPendingTooLong
+        expr: kube_persistentvolumeclaim_status_phase{phase="Pending"} == 1
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} stuck pending"
+          description: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has been pending for 15+ minutes."
+          runbook_url: "https://runbooks.example.com/PVCPendingTooLong"
+
+      - alert: PVCHighUsage
+        expr: |
+          kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} usage high"
+          description: "PVC is {{ $value | humanize }}% full."
+          runbook_url: "https://runbooks.example.com/PVCHighUsage"

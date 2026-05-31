@@ -1,0 +1,163 @@
+groups:
+  - name: application.http.alerts
+    rules:
+      - alert: HighHttpErrorRate
+        expr: |
+          sum by (job, instance) (rate(http_requests_total{code=~"5.."}[5m]))
+          / sum by (job, instance) (rate(http_requests_total[5m])) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          team: application
+        annotations:
+          summary: "High HTTP 5xx error rate on {{ $labels.job }}/{{ $labels.instance }}"
+          description: "HTTP 5xx error rate is {{ $value | humanize }}% on {{ $labels.instance }} (threshold: 5%)."
+          runbook_url: "https://runbooks.example.com/HighHttpErrorRate"
+
+      - alert: HighHttp4xxRate
+        expr: |
+          sum by (job, instance) (rate(http_requests_total{code=~"4.."}[5m]))
+          / sum by (job, instance) (rate(http_requests_total[5m])) * 100 > 20
+        for: 5m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "High HTTP 4xx rate on {{ $labels.job }}"
+          description: "HTTP 4xx error rate is {{ $value | humanize }}% on {{ $labels.instance }}."
+          runbook_url: "https://runbooks.example.com/HighHttp4xxRate"
+
+      - alert: HighHttpLatencyP99
+        expr: |
+          histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "High HTTP p99 latency on {{ $labels.job }}"
+          description: "99th percentile HTTP response time is {{ $value | humanize }}s (threshold: 1s)."
+          runbook_url: "https://runbooks.example.com/HighHttpLatencyP99"
+
+      - alert: CriticalHttpLatencyP99
+        expr: |
+          histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket[5m]))) > 5
+        for: 2m
+        labels:
+          severity: critical
+          team: application
+        annotations:
+          summary: "Critical HTTP p99 latency on {{ $labels.job }}"
+          description: "99th percentile HTTP response time is {{ $value | humanize }}s."
+          runbook_url: "https://runbooks.example.com/CriticalHttpLatencyP99"
+
+      - alert: ServiceDown
+        expr: up{job!="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: application
+        annotations:
+          summary: "Service {{ $labels.job }}/{{ $labels.instance }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }}/{{ $labels.instance }}. Service may be down."
+          runbook_url: "https://runbooks.example.com/ServiceDown"
+
+      - alert: HighRequestRate
+        expr: |
+          sum by (job, instance) (rate(http_requests_total[5m])) > 10000
+        for: 5m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "High request rate on {{ $labels.job }}"
+          description: "Request rate is {{ $value | humanize }}/s on {{ $labels.instance }}. Possible traffic spike or DDoS."
+          runbook_url: "https://runbooks.example.com/HighRequestRate"
+
+  - name: application.database.alerts
+    rules:
+      - alert: DatabaseConnectionPoolExhausted
+        expr: |
+          db_connection_pool_exhausted_total > 0
+          OR
+          (db_connection_pool_size - db_connection_pool_idle) / db_connection_pool_size > 0.95
+        for: 5m
+        labels:
+          severity: critical
+          team: application
+        annotations:
+          summary: "Database connection pool exhausted for {{ $labels.job }}"
+          description: "The database connection pool is near or at capacity for {{ $labels.instance }}."
+          runbook_url: "https://runbooks.example.com/DatabaseConnectionPoolExhausted"
+
+      - alert: PostgreSQLHighConnections
+        expr: |
+          sum by (instance) (pg_stat_activity_count)
+          / sum by (instance) (pg_settings_max_connections) * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "PostgreSQL high connection count on {{ $labels.instance }}"
+          description: "{{ $value | humanize }}% of max connections are in use on {{ $labels.instance }}."
+          runbook_url: "https://runbooks.example.com/PostgreSQLHighConnections"
+
+      - alert: PostgreSQLDeadlocks
+        expr: rate(pg_stat_database_deadlocks[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "Deadlocks detected in PostgreSQL {{ $labels.instance }}"
+          description: "{{ $value | humanize }} deadlocks/s detected in database {{ $labels.datname }}."
+          runbook_url: "https://runbooks.example.com/PostgreSQLDeadlocks"
+
+      - alert: PostgreSQLSlowQueries
+        expr: pg_stat_activity_max_tx_duration{state="active"} > 60
+        for: 2m
+        labels:
+          severity: warning
+          team: application
+        annotations:
+          summary: "Slow PostgreSQL query running for 60+ seconds on {{ $labels.instance }}"
+          description: "A query has been running for {{ $value | humanize }}s."
+          runbook_url: "https://runbooks.example.com/PostgreSQLSlowQueries"
+
+  - name: application.certificate.alerts
+    rules:
+      - alert: CertificateExpiringSoon30d
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 30
+        for: 1h
+        labels:
+          severity: warning
+          team: infrastructure
+        annotations:
+          summary: "SSL certificate for {{ $labels.instance }} expires in less than 30 days"
+          description: "Certificate for {{ $labels.instance }} expires in {{ $value | humanize }} days."
+          runbook_url: "https://runbooks.example.com/CertificateExpiringSoon"
+
+      - alert: CertificateExpiringSoon7d
+        expr: |
+          (probe_ssl_earliest_cert_expiry - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "SSL certificate for {{ $labels.instance }} expires in less than 7 days"
+          description: "Certificate for {{ $labels.instance }} expires in {{ $value | humanize }} days. Renew immediately."
+          runbook_url: "https://runbooks.example.com/CertificateExpiringSoon"
+
+      - alert: CertificateExpired
+        expr: probe_ssl_earliest_cert_expiry - time() < 0
+        for: 0m
+        labels:
+          severity: critical
+          team: infrastructure
+        annotations:
+          summary: "SSL certificate for {{ $labels.instance }} has expired"
+          description: "Certificate for {{ $labels.instance }} has expired."
+          runbook_url: "https://runbooks.example.com/CertificateExpired"
